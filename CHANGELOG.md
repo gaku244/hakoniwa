@@ -2,6 +2,12 @@
 
 The newest first. One line for each change, in English or Japanese.
 
+## 1.1.1 — 2026-12-26
+
+- When a file goes to another place, the history now also learns that the old one is gone: records that are tidied away, and files a runner has renamed. Until now that half stayed behind, waiting to be committed for ever. What 1.1.0 has left waiting is committed with the next turn.
+- What is kept from the runners stays hidden when it is moved. Its old name and the lines taken out of it could be read in the list of changes.
+- 直した：記録を「昔」へ移した時や、番の中でファイルの名前を変えた時に、「元の場所から消えた」が履歴に入らず残り続けていた。
+
 ## 1.1.0 — 2026-12-26
 
 Codex looked for bugs in 1.0.0 and found twelve. All are mended, each with a test that fails on the old version.

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { GOAL, copy, folder, git, load, play, save, say } from './stage.mjs';
+import { GOAL, copy, folder, git, here, load, play, save, say } from './stage.mjs';
 
 const goal = GOAL({ products: '- 本文：本文.md（3字以上）\n- 計算：code/a.mjs（検査 node check.mjs）', change: '- 本文.md\n- code' });
 const CHECK = "import fs from 'node:fs';\nconst t = fs.readFileSync('code/a.mjs', 'utf8');\nif (t.includes('だめ')) { console.log('だめと書いてある'); process.exit(1); }\nawait import(new URL('./code/a.mjs', import.meta.url));\nconsole.log('よし');\n";
@@ -58,4 +58,47 @@ test('箱庭のフォルダを履歴から外しても、続きが動き、次�
   assert.match(seen, /わたし/);
   assert.match(git(root, 'log', '--format=%s'), /Relay turn 1/);
   assert.doesNotMatch(git(root, 'log', '--name-only', '--format=', '-2'), /箱庭/);
+});
+// Git calls a file that went elsewhere one change and names only the new place.
+const long = (word) => Array.from({ length: 30 }, (_, i) => `${word}の${i}行目\n`).join('');
+const manyRecords = () => {
+  const root = folder(files);
+  for (let i = 1; i <= 14; i++) save(path.join(here().records, `${String(i).padStart(3, '0')}_202601010000_Codex.md`), long(`第${i}回`));
+  copy.store('fourteen turns');
+  return root;
+};
+test('古い記録を「昔」へ移すと、元の場所から消えたことも履歴に入る', () => {
+  const root = manyRecords();
+  copy.tidy();
+  copy.store('tidy');
+  assert.equal(git(root, 'status', '--porcelain', '-uall'), '');
+  assert.equal(git(root, 'ls-files').match(/00[12]_\d+_Codex\.md/g).length, 2);
+});
+test('前の版が残した「消した」も、次の回に履歴へ入る', () => {
+  const root = manyRecords();
+  copy.tidy();
+  git(root, 'add', '-A');
+  git(root, 'commit', '-q', '-m', 'only the new places', '--', '箱庭/記録/昔');
+  assert.match(git(root, 'status', '--porcelain'), /^D /m);
+  copy.store('next');
+  assert.equal(git(root, 'status', '--porcelain', '-uall'), '');
+});
+test('番の中で名前を変えたファイルは、元の名前が消えたことも履歴に入る', async () => {
+  const root = folder({ ...files, 'code/古い名前.txt': long('話') });
+  await turn(root, (cwd) => fs.renameSync(path.join(cwd, 'code', '古い名前.txt'), path.join(cwd, 'code', '新しい名前.txt')));
+  assert.equal(fs.existsSync(path.join(root, 'code', '新しい名前.txt')), true);
+  assert.equal(git(root, 'status', '--porcelain', '-uall'), '');
+});
+test('見せないファイルが別の名前に移っても、変更の一覧に元の中身は出ない', () => {
+  const root = folder({ ...files, 'my_token.txt': `${long('話')}ひみつの行\n` });
+  const since = git(root, 'rev-parse', 'HEAD').trim();
+  fs.rmSync(path.join(root, 'my_token.txt'));
+  save(path.join(root, 'code', '話.txt'), long('話'));
+  git(root, 'add', '-A');
+  git(root, 'commit', '-q', '-m', 'moved');
+  const at = copy.copyFolder();
+  copy.news(at, since);
+  assert.match(load(path.join(at, '変更.txt')), /話の3行目/);
+  assert.doesNotMatch(load(path.join(at, '変更.txt')), /ひみつ|my_token/);
+  copy.throwAway(at);
 });
