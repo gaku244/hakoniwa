@@ -1,0 +1,17 @@
+name: Bug / 不具合
+description: Something does not work
+labels: [bug]
+body:
+  - type: textarea
+    attributes:
+      label: What did you do, and what happened? / 何をして、どうなりましたか
+    validations: { required: true }
+  - type: textarea
+    attributes:
+      label: Last lines of the log / ログの最後
+      description: hakoniwa/log.txt in your system's temporary folder. Remove what is private.
+      render: text
+  - type: input
+    attributes:
+      label: System and versions / 環境
+      placeholder: Windows 11, Node 24.16, Codex CLI 0.177, Claude Code 2.1, Antigravity CLI 1.6

@@ -1,0 +1,11 @@
+name: Idea / 案
+description: Something that would make it better
+labels: [enhancement]
+body:
+  - type: textarea
+    attributes:
+      label: What is hard or missing today? / いま困っていること
+    validations: { required: true }
+  - type: textarea
+    attributes:
+      label: Your idea, and what could be removed in return / 案と、代わりに削れるもの
