@@ -25,7 +25,7 @@ They stop only when everything you asked for exists, passes your checks, **and**
 - **No history to pay for.** Every turn is a new conversation that starts from a one-page baton, so a long run does not eat your plan with its own past.
 - **It looks up from its work.** After three ordinary turns comes one from outside: what do people who used similar things complain about, what does research say about how people feel, which of our assumptions is wrong?
 - **Questions stay among the models.** When one is unsure, the others look into it without seeing who asked or what the asker prefers, and the majority decides. You are asked only if all of them think it is up to you.
-- **It ends by secret ballot.** Whoever has just changed something cannot call the vote, and nobody sees another ballot before all are in.
+- **It ends by sealed vote.** Whoever has just changed something cannot call it, and nobody sees another vote before all are in.
 - **It rests before your plan runs out.** It reads what is left of each plan, sits out when a turn would not fit, and goes on by itself after the reset.
 - **Your files stay yours.** The AIs work in throw-away copies. Only the paths you list come back, only if the checks pass, all or nothing, and always into git.
 - **One copy for every folder.** Improve it once and every project has it at the next start.
@@ -105,7 +105,7 @@ A check is any command that ends with 0 when all is well. The file it runs canno
 1. **Copy.** One AI gets a fresh copy of the folder, a fresh conversation and the baton. It works for 5–20 minutes.
 2. **Check.** Only the files you allow come back, only if your checks pass, as a commit. Anything else is kept as a draft beside the records.
 3. **Baton.** One page for the next AI, which begins by looking for mistakes in what is new. Back to 1.
-4. **Vote.** Once somebody who has changed nothing finds nothing left to improve, the others vote without seeing each other's ballot. "Go on" leads back to 1.
+4. **Vote.** Once somebody who has changed nothing finds nothing left to improve, the others vote without seeing each other's vote. "Go on" leads back to 1.
 5. **Your turn.** When most say "done", you get a notice and judge for yourself.
 
 Nothing changes for two turns: the next one looks from outside. Four turns: everybody rests for two hours and you get a notice. Nine turns without a vote: all are asked. Whatever was tried in vain is written down, so that nobody pays for it twice. All records are plain Markdown in the `箱庭` folder of your project.
