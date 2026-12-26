@@ -103,17 +103,16 @@ A check is any command that ends with 0 when all is well. The file it runs canno
 ## How it works
 
 ```mermaid
-flowchart TB
-  G([Your goal]) --> T[One AI works in a fresh copy of the folder, 5–20 minutes]
-  T --> K{Allowed files only?<br>Checks pass?}
-  K -- yes --> B[Comes back as a commit]
-  K -- no --> D[Kept as a draft]
-  B --> N[One-page baton for the next AI]
-  D --> N
-  N -- next turn --> T
-  N -- nothing left to improve --> V{Secret ballot}
+flowchart LR
+  G([Goal]) --> T[One AI works<br>in a fresh copy]
+  T --> K{Checks<br>pass?}
+  K -- yes: a commit<br>no: a draft --> N[Baton]
+  N -- the next AI --> T
+  N -- nothing left<br>to improve --> V{Secret<br>ballot}
   V -- go on --> T
-  V -- done --> E([Your turn to judge])
+  V -- done --> E([Your turn<br>to judge])
+  E ~~~ X[ ]
+  style X fill:none,stroke:none
 ```
 
 Nothing changes for two turns: the next one looks from outside. Four turns: everybody rests for two hours and you get a notice. Nine turns without a vote: all are asked. Whatever was tried in vain is written down, so that nobody pays for it twice. All records are plain Markdown in the `箱庭` folder of your project.
