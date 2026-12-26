@@ -144,3 +144,78 @@ test('見せない所は、大文字と小文字がちがっても見せない',
   assert.doesNotMatch(load(path.join(at, '変更.txt')), /ひみつ|まえ/);
   copy.throwAway(at);
 });
+// What Codex found in 1.1.2.
+const record = () => load(path.join(here().records, fs.readdirSync(here().records).filter((f) => f.endsWith('.md')).at(-1)));
+test('書き戻しの途中で失敗したら、フォルダに替わりかけたファイルも元に戻る', async () => {
+  const root = folder({ ...files, 'code/item': 'もとの原稿\n', 'code/z': 'z'.repeat(3 << 20) }); // z is too big for a copy, so a runner cannot know of it
+  await turn(root, (cwd) => {
+    fs.rmSync(path.join(cwd, 'code', 'item'));
+    save(path.join(cwd, 'code', 'item', 'inside.txt'), 'なか\n');
+    save(path.join(cwd, 'code', 'z', 'new.txt'), '入らない\n');
+  });
+  assert.equal(fs.statSync(path.join(root, 'code', 'item')).isFile(), true);
+  assert.equal(load(path.join(root, 'code', 'item')), 'もとの原稿\n');
+  assert.equal(git(root, 'status', '--porcelain', '-uall', '--', 'code'), '');
+  assert.match(record(), /元のままにした/);
+});
+test('「昔」に同じ名前の記録があっても、両方が残る', () => {
+  const root = manyRecords();
+  const name = '001_202601010000_Codex.md';
+  save(path.join(here().records, '昔', name), '前からあった記録\n');
+  copy.tidy();
+  const old = path.join(here().records, '昔');
+  const texts = fs.readdirSync(old).map((f) => load(path.join(old, f)));
+  assert.ok(texts.includes('前からあった記録\n'));
+  assert.ok(texts.includes(long('第1回')));
+  copy.store('tidy');
+  assert.equal(git(root, 'status', '--porcelain', '-uall'), '');
+});
+test('見せない所は、括弧のある名前でも、書き方がちがっても見せない', () => {
+  const hide = (...list) => `${goal.replace('- 本文：本文.md（3字以上）', '- 本文：本文.md（3字以上）\n- メモ：code//private/memo.txt')}\n## 見せない所\n${list.map((l) => `- ${l}\n`).join('')}`;
+  const root = folder({ ...files, '下書き（未公開）/秘.md': 'ひみつ', '日記/秘.md': 'ひみつ', 'code/private/memo.txt': 'ひみつ', 'か\u3099/秘.md': 'ひみつ', '（未公開）案/秘.md': 'ひみつ', '箱庭/ゴール.md': hide('（ここに書いた物は見せない）', '（未公開）案', '下書き（未公開）', '日記（まだ見せない）', 'code/./private/', 'が') });
+  const at = copy.copyFolder();
+  const there = fs.readdirSync(at, { recursive: true }).filter((f) => fs.statSync(path.join(at, f)).isFile() && load(path.join(at, f)).includes('ひみつ'));
+  assert.deepEqual(there, []);
+  copy.throwAway(at);
+  assert.ok(root);
+});
+test('AIが、見せない所や鍵の名前に新しいファイルを作っても、取り込まず、そう知らせる', async () => {
+  const root = folder({ ...files, 'code/private/memo.txt': 'わたしのメモ\n', '箱庭/ゴール.md': `${goal}\n## 見せない所\n- code/private\n` });
+  const first = git(root, 'rev-parse', 'HEAD').trim();
+  await turn(root, (cwd) => {
+    for (const f of ['code/private/new.txt', 'code/private/memo.txt', 'code/item/.env']) save(path.join(cwd, f), 'AIが作った\n');
+    save(path.join(cwd, 'code', 'b.txt'), 'よい物\n');
+  });
+  for (const f of ['code/private/new.txt', 'code/item/.env']) assert.equal(fs.existsSync(path.join(root, f)), false, f);
+  assert.equal(load(path.join(root, 'code', 'private', 'memo.txt')), 'わたしのメモ\n');
+  assert.equal(load(path.join(root, 'code', 'b.txt')), 'よい物\n');
+  assert.doesNotMatch(git(root, 'log', '--name-only', '--format=', `${first}..HEAD`), /private|\.env/);
+  assert.match(record(), /取り込まなかった物.*code\/item\/\.env/);
+});
+test('本人がふつうに消した記録や資料を、先回りして履歴に入れない', () => {
+  const root = manyRecords();
+  const [a, b] = ['箱庭/記録/005_202601010000_Codex.md', '箱庭/資料/001_202601010000_Codex.md'];
+  save(path.join(root, b), '資料\n');
+  copy.store('one more');
+  copy.tidy();
+  copy.store('tidy');
+  for (const f of [a, b]) fs.rmSync(path.join(root, f));
+  save(path.join(root, '箱庭', 'バトン.md'), '次');
+  copy.store('next');
+  assert.equal(git(root, 'status', '--porcelain', '-uall'), ` D ${a}\n D ${b}\n`);
+});
+test('フォルダがファイルに替わった時、前にそこにあった鍵は変更の一覧に出ない', () => {
+  const root = folder({ ...files, 'code/item/my_token.txt': 'ひみつ\n', 'code/item/話.txt': '話\n' });
+  const since = git(root, 'rev-parse', 'HEAD').trim();
+  fs.rmSync(path.join(root, 'code', 'item'), { recursive: true });
+  save(path.join(root, 'code', 'item'), 'ファイルになった\n');
+  git(root, 'add', '-A');
+  git(root, 'commit', '-q', '-m', 'a file now');
+  const at = copy.copyFolder();
+  copy.news(at, since, ['code/item', 'code/item/話.txt']);
+  assert.match(load(path.join(at, '変更.txt')), /ファイルになった/);
+  assert.doesNotMatch(load(path.join(at, '変更.txt')), /ひみつ|my_token/);
+  copy.news(at, since, ['code/item/my_token.txt']);
+  assert.doesNotMatch(load(path.join(at, '変更.txt')), /ひみつ|my_token|ファイルになった/);
+  copy.throwAway(at);
+});

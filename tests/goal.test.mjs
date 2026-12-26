@@ -141,3 +141,32 @@ test('相談の質問と同じ文がゴールや決まったことにあって�
   assert.ok(seen.length);
   for (const s of seen) assert.deepEqual(s, [true, true, false]);
 });
+test('見せない所にした「決まったこと」や「監督の言葉」は、渡す指示の中にも出ない', async () => {
+  const papers = [];
+  const root = folder({ '箱庭/ゴール.md': GOAL({ more: '\n## 見せない所\n- 箱庭/決まったこと.md\n- 箱庭/監督の言葉.md\n- 箱庭/だめだった方法.md\n' }), '箱庭/決まったこと.md': '- ひみつの決定\n', '箱庭/監督の言葉.md': '- ひみつの言葉\n', '箱庭/だめだった方法.md': '- ひみつの失敗\n' });
+  const r = await play({ answer: (m, n) => say(false, { more: n === 1 ? QUESTION : '' }), advice: () => advice('B') }, { turns: 2, root });
+  papers.push(...r.briefs);
+  assert.ok(papers.some((p) => p.startsWith('# 相談')));
+  for (const p of papers) assert.doesNotMatch(p, /ひみつ/);
+});
+test('相談された人には、資料に残した推しも、状態の中の名前も見えない', async () => {
+  const seen = [];
+  const texts = (at) => fs.readdirSync(at, { recursive: true }).filter((f) => !/^\.git[\\/]/.test(f) && fs.statSync(path.join(at, f)).isFile()).map((f) => [f, load(path.join(at, f))]);
+  const answer = (m, n, { cwd }) => { if (n === 1) save(path.join(cwd, 'relay_out', 'memo.txt'), '赤と青のどちらにするか。わたしは青を推す\n'); return say(n === 1, { more: n === 1 ? QUESTION : '' }); };
+  const root = folder();
+  await play({ answer, advice(m, cwd) { seen.push(texts(cwd)); return advice('B'); } }, { turns: 1, root });
+  await play({ answer: () => say(false), advice(m, cwd) { seen.push(texts(cwd)); return advice('B'); } }, { turns: 1, root });
+  assert.equal(seen.length, 2);
+  for (const all of seen) {
+    assert.equal(all.some(([f]) => /状態\.json|memo\.txt/.test(f)), false);
+    assert.doesNotMatch(all.map(([, t]) => t).join('\n'), /わたしは青を推す/);
+  }
+});
+test('箱庭のフォルダを丸ごと「見せない所」にしても、相談は止まらない', async () => {
+  const root = folder({ '箱庭/ゴール.md': GOAL({ more: '\n## 見せない所\n- 箱庭\n' }) });
+  const plan = { answer: (m, n) => say(false, { more: n === 1 ? QUESTION : '' }), advice: () => advice('B') };
+  await play(plan, { turns: 1, root });
+  const r = await play({ ...plan, answer: () => say(false) }, { turns: 1, root });
+  assert.equal(r.count('q:Gemini') + r.count('q:Claude') + r.count('q:Codex'), 2);
+  assert.match(load(path.join(root, '箱庭', '決まったこと.md')), /赤と青/);
+});

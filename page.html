@@ -24,6 +24,8 @@
   #menu { display: grid; grid-template-columns: auto auto; align-content: start; gap: 2px 16px; }
   #menu button::before, li button::before { content: "▶"; visibility: hidden; margin-right: .35em; font-size: .75em; }
   #menu button:is(:hover, :focus-visible)::before, li button:is(:hover, :focus-visible)::before { visibility: visible; color: var(--brick); }
+  @media (hover: none) { li button::before { visibility: visible; color: var(--brick); } } /* a finger points at nothing before it presses */
+  li.not { opacity: .7; }
   #menu:not(:has(button:is(:hover, :focus-visible))) button:first-child::before { visibility: visible; }
   button:focus-visible { outline: none; }
   @media (max-width: 640px) { .talk { grid-template-columns: 1fr; } }
@@ -381,6 +383,15 @@ function open(title, ...parts) {
 }
 const make = (tagName, props, ...children) => { const el = Object.assign(document.createElement(tagName), props); el.append(...children); return el; };
 const list = (items) => make('ul', {}, ...items.map(([textContent, onclick]) => make('li', {}, onclick ? make('button', { type: 'button', textContent, onclick }) : textContent)));
+// What somebody is doing, for a reader who does not know the files. The log keeps their names.
+const plain = ({ text = '' } = {}) => {
+  const [, file, act] = text.match(/^(.+) を(読んでいる|書いている|動かしている)$/) ?? [];
+  if (!act) return text;
+  if (act === '動かしている') return '動かして確かめている';
+  if (/\.(png|jpe?g|gif|webp|svg)$/i.test(file)) return '画面の写真を見ている';
+  if (/\.(\w?js|ts|py|css|sh|ps1|json)$/i.test(file)) return `プログラムを${act}`;
+  return `「${file.replace(/\.\w+$/, '')}」を${act}`;
+};
 // Only the parts of Markdown that plans and reports are made of. Everything goes in as text, never as HTML: an AI wrote it.
 const INLINE = /\*\*(.+?)\*\*|`([^`]+)`|!?\[([^\]]*)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g;
 function inline(text) {
@@ -445,6 +456,7 @@ function found() {
   if (state.vote?.open) parts.push(heading(`投票　${state.vote.result}`), list(Object.entries(state.vote.ballots).map(([name, b]) => [`${b.yes ? '○' : '×'} ${name}：${b.why || (b.yes ? '終わってよい' : 'まだ直す')}${b.fix && !b.yes ? `　直す所：${b.fix}` : ''}`])));
   if (state.decided?.length) parts.push(heading('みんなで決めたこと'), list([...state.decided].reverse().slice(0, 8).map((d) => [d])));
   if (state.done.length) parts.push(heading('それぞれの番で見つけたこと（押すと全文）'), list([...state.done].reverse().map((d) => [`${d.model}：${d.title}`, d.name ? () => report(d) : null])));
+  if (state.trouble?.length) parts.push(heading('途中で止まった回'), list([...state.trouble].reverse().map((x) => [x])));
   open('記録', ...(parts.length ? parts : ['まだありません。']));
 }
 const spent = (name) => state.done.findLast((d) => d.model === name)?.spent;
@@ -489,7 +501,10 @@ async function press(path) {
 // What can be read is read right here, on a phone as well. Everything else opens on the computer that does the work.
 const READABLE = /\.(md|txt)$/i;
 const launch = (file) => async (event) => { const { ok, text } = await send('/open', { text: file }); event.target.nextSibling?.remove(); event.target.after(ok ? '　→ 開きました' : `　→ ${text}`); };
-const made = () => open('できた物を開く', list(state.goal.map((x) => [`${x.name}${READABLE.test(x.file) ? '' : '　（パソコンの画面に開く）'}${x.done ? '' : `　途中：${x.why}`}`, x.why === 'まだない' ? null : READABLE.test(x.file) ? () => paper(x.name, '/made', { file: x.file }) : launch(x.file)])));
+const made = () => {
+  open('できた物を開く', list(state.goal.map((x) => (x.why === 'まだない' ? [`${x.name}　まだありません`] : [`${x.name}${READABLE.test(x.file) ? '' : '　（パソコンの画面に開く）'}${x.done ? '' : `　途中：${x.why}`}`, READABLE.test(x.file) ? () => paper(x.name, '/made', { file: x.file }) : launch(x.file)]))));
+  for (const li of document.querySelectorAll('dialog li')) li.classList.toggle('not', !li.querySelector('button'));
+};
 // The goal is one text, written for people. Changing it counts from the next turn on.
 async function goal() {
   const { id } = state;
@@ -514,7 +529,7 @@ const over = (event) => {
   const r = canvas.getBoundingClientRect();
   const [x, y] = [VIEW.x + (event.clientX - r.left) / r.width * VIEW.w, VIEW.y + (event.clientY - r.top) / r.height * VIEW.h];
   const inside = (l, top, w, h) => x >= l && x <= l + w && y >= top && y <= top + h;
-  if (state.hasGoal && inside(364, 172, 34, 46)) return 'あなた';
+  if (state.hasGoal && (inside(364, 172, 34, 46) || (state.asks?.length && inside(372, 150, 19, 22)))) return 'あなた'; // the mark above the head as well
   if (state.goal?.length && inside(137, 32, 48, 43)) return 'ゴール';
   return Object.keys(cast).find((name) => { const c = cast[name]; const [l, top, w, h] = c.tag; return inside(l, top, w, h) || (Math.abs(x - c.x) < 10 && y < c.y && y > c.y - 22); });
 };
@@ -536,7 +551,7 @@ function write() {
     : waking ? 'みんなを起こしています…'
     : cards ? (cards.open ? `投票の結果　${cards.result}` : `投票　ここで終わってよいか、互いに見せずに考えています　${minutes}分`)
     : helpers.length ? `${state.kind}　${helpers.map(([name]) => name).join('と')}が同時に見ています　${minutes}分`
-    : state.resting ? `${state.restWhy || '使用量が回復するまで、みんなで昼寝中です'}（${state.resting}に再開）。`
+    : state.resting ? `${state.restWhy || '使用量が回復するまで、みんなで昼寝中です'}。${state.resting}に自動で再開します。`
     : !state.hasGoal ? 'まだ箱庭がありません。'
     : resting ? (state.ending ? `${state.ending.text}。` : 'みんな休んでいます。')
     : state.status === '受け渡し' ? `第${state.turn}回　${state.model} → ${state.next ?? ''}　バトンを渡しています`
@@ -547,12 +562,12 @@ function write() {
     : waking ? '1分ほどかかります。この画面は閉じてもかまいません。'
     : state.stopping ? 'この番が終わったら止まります。続きは、いつでも始められます。'
     : cards?.open ? against(cards) || (cards.over ? `${Object.keys(cards.ballots).join('と')}が「終わってよい」` : 'まだすることがあるので、続けます。')
-    : helpers.length ? helpers.map(([name, d]) => `${name}：${d.text}`).join('　／　')
-    : state.status === '考え中' ? state.doing?.text ?? ''
+    : helpers.length ? helpers.map(([name, d]) => `${name}：${plain(d)}`).join('　／　')
+    : state.status === '考え中' ? plain(state.doing ?? {})
     : state.resting ? ''
     : resting && state.ending ? `${state.done.length ? `最後に変わったこと：${state.done.findLast((d) => cast[d.model])?.title ?? ''}\n` : ''}${!state.ending.done ? '「はじめる」を押すと、続きから動きます。' : against(state.vote) ? `まずここを、自分の目で　${against(state.vote)}` : `「${ready ? 'できた物を開く' : '記録を読む'}」で、自分の目で確かめてください。`}`
     : resting ? '「はじめる」を押すと、交代で磨き始めます。' : '';
-  $('#trouble').textContent = state.trouble?.length ? `止まった回　${state.trouble.at(-1)}` : '';
+  $('#trouble').textContent = state.trouble?.length && !state.resting ? `止まった回　${state.trouble.at(-1)}` : '';
   const working = state.running && (state.model || helpers.length || state.resting || cards);
   const key = JSON.stringify([state.id, state.done.length, state.asks.length, working, state.hasGoal, state.projects?.length, lost, state.stopping, state.resting, waking, ready, state.ending?.done]);
   if (key === seen) return;

@@ -158,6 +158,13 @@ test('だれが、残り何%から動けるかが画面に届く', async () => {
   const [w] = JSON.parse((await ask(`/state?p=${project.id}`)).text).quota.Codex.windows;
   assert.deepEqual([w.left, w.need], [40, 45]);
 });
+test('作業の表示に、ファイルの名前や命令は出ない', () => {
+  const code = load(path.join(TOOL, 'page.html')).match(/const plain = [\s\S]*?\n};/)[0];
+  const plain = new Function(`${code} return plain;`)();
+  const said = { 'lab.mjs 21 を動かしている': '動かして確かめている', '試作_崖.png を読んでいる': '画面の写真を見ている', 'core.mjs を書いている': 'プログラムを書いている', '設計メモ.md を読んでいる': '「設計メモ」を読んでいる', '「格闘ゲーム」を調べている': '「格闘ゲーム」を調べている', 'バトンを読んでいる': 'バトンを読んでいる' };
+  for (const [text, want] of Object.entries(said)) assert.equal(plain({ text }), want);
+  assert.equal(plain(), '');
+});
 test('お知らせの言葉に曲がった引用符があっても、PowerShell の文がこわれない', () => {
   assert.equal(quoted("It’s 'done' ‘now’"), "'It’’s ''done'' ‘‘now’’'");
 });

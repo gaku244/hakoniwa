@@ -2,6 +2,22 @@
 
 The newest first. One line for each change, in English or Japanese.
 
+## 1.1.3 — 2026-12-27
+
+Codex looked for bugs in 1.1.1 and 1.1.2. Eight are mended, each with a test that fails on the old version.
+
+- When bringing a turn back fails half-way, a file that was becoming a folder is put back as well. It was lost from the folder until now, though the report said that nothing had changed. If something cannot be put back, the report names it.
+- Tidying away an old record no longer writes over another one of the same name.
+- "Hidden" also counts for names with brackets in them, for other ways to write the same path, and for what the diorama reads out to the AIs from its own papers (what was decided, what you have said, what was tried in vain).
+- A new file that an AI makes in a hidden place, or one that is named like a key, does not come back. The record says so.
+- A key that once lay in a folder which is now a file no longer shows in the list of changes.
+- Whoever is asked for advice no longer finds the name of the one who asks in 状態.json, or the opinion in a file that is not Markdown. Hiding the whole folder of the diorama no longer stops the advice.
+- A record or paper that you delete yourself waits for you to commit it.
+- The page: the "!" above your head can be pressed; while everybody rests it says that it goes on by itself, and why a turn stopped is in the records; it no longer shows names of program files; on a phone you see what can be pressed.
+- 直した：書き戻しに失敗した時に原稿が元に戻らないこと、「見せない所」の書き方によって中身が見えることがあった。「！」を押すと質問が開く。
+
+Not changed: what you have not committed is still kept in the history before an AI's change to the same file is brought back. Otherwise that change could not be undone.
+
 ## 1.1.2 — 2026-12-26
 
 Gemini looked for bugs in 1.1.1. Five are mended, each with a test that fails on the old version.
