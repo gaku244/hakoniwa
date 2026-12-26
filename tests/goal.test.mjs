@@ -101,3 +101,35 @@ test('短い下書きがあるだけの物や、触れない場所の物も、�
   assert.match(why(GOAL({ products: '- まとめ：箱庭/まとめ.md（100字以上）', change: '- .' })), /箱庭が書きかえない場所/);
   assert.match(why(GOAL({ change: '- .github' })), /\.github は、安全のため/);
 });
+test('括弧のある名前の物も数え、読めない行は始める前に見せる', () => {
+  const g = readGoal(GOAL({ products: '- 企画：企画書（最新版）.md（2000字以上）\n- Draft: draft (1).md\n- 絵（表紙）：表紙.png' }));
+  assert.deepEqual(g.products.map((p) => [p.name, p.file, p.least]), [['企画', '企画書（最新版）.md', 2000], ['Draft', 'draft (1).md', 1], ['絵（表紙）', '表紙.png', 1]]);
+  const why = problems(openProject(folder({ '企画書.md': 'ある', '箱庭/ゴール.md': GOAL({ products: '- 企画書：企画書.md\n- よい絵（たくさん）をかく', change: '- .' }) })));
+  assert.equal(why.length, 1);
+  assert.match(why[0], /よい絵（たくさん）をかく/);
+});
+test('名前の頭が同じ物を、取り違えない', async () => {
+  const products = '- chapter-1-the-beginning.md\n- chapter-2-the-beginning.md\n- a/index.md\n- b/index.md';
+  const names = readGoal(GOAL({ products })).products.map((p) => p.name);
+  assert.equal(new Set(names).size, 4);
+  const root = folder({ '箱庭/ゴール.md': GOAL({ products, change: '- .' }), 'chapter-1-the-beginning.md': '1章\n' });
+  save(path.join(root, '箱庭', '状態.json'), '{"turn":0,"at":0,"narrow":0}');
+  await play({ answer(m, n, { cwd }) { save(path.join(cwd, 'chapter-1-the-beginning.md'), '1章を直した\n'); return say(false); } }, { root, turns: 1 });
+  assert.equal(load(path.join(root, 'chapter-1-the-beginning.md')), '1章を直した\n'); // the second chapter does not exist yet
+});
+test('空の原稿は、始める前も「まだない」と同じに見る', () => {
+  const why = (text) => problems(openProject(folder({ '企画書.md': text, '箱庭/ゴール.md': GOAL({ products: '- 企画書：企画書.md' }) }))).join('');
+  assert.match(why(''), /いつまでも完成しません/);
+  assert.equal(why('ある'), '');
+});
+test('相談された人には、だれが聞いたかも推しも、どこからも見えない', async () => {
+  const seen = [];
+  const all = (at) => fs.readdirSync(at, { recursive: true }).filter((f) => f.endsWith('.md')).map((f) => load(path.join(at, f))).join('\n');
+  await play({ answer: (m, n) => say(false, { more: n === 1 ? QUESTION : '' }), advice(m, cwd) { seen.push(all(cwd)); return advice('B'); } }, { turns: 1, root: folder({ '箱庭/決まったこと.md': '- 前に決めたこと\n' }) }).then((r) => play({ answer: () => say(false), advice(m, cwd) { seen.push(all(cwd)); return advice('B'); } }, { turns: 1, root: r.root }));
+  assert.equal(seen.length, 2);
+  for (const text of seen) {
+    assert.match(text, /赤と青のどちらにするか/);
+    assert.match(text, /前に決めたこと/);
+    assert.doesNotMatch(text, /目立つから|聞いた人/);
+  }
+});

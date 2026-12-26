@@ -39,13 +39,20 @@
   .push { padding: 5px 16px; font-weight: 700; background: var(--brick); color: #fffaf0; border: 3px solid var(--ink); }
   .push:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px solid #d9a441; }
   small { opacity: .8; }
+  #left { display: none; }
+  @media (max-width: 640px) { #left { display: block; margin: 0; font-size: 14px; } }
+  .paper { line-height: 1.75; } .paper p { margin: 0 0 12px; white-space: pre-line; } .paper li > p { margin: 0; }
+  .paper h2 { font-size: 24px; margin: 0 0 12px; } .paper h3 { font-size: 19px; margin: 30px 0 8px; border-bottom: 3px solid var(--ink); } .paper h4 { font-size: 16px; margin: 20px 0 4px; color: var(--brick); }
+  .paper ul { list-style: square; padding-left: 1.4em; margin: 0 0 12px; } .paper ol { padding-left: 1.7em; margin: 0 0 12px; }
+  .paper .wide { overflow-x: auto; margin: 0 0 14px; } .paper table { border-collapse: collapse; font-size: 14px; } .paper :is(th, td) { border: 2px solid var(--ink); padding: 3px 8px; text-align: left; vertical-align: top; background: #fffaf0; } .paper th { background: var(--shade); }
+  .paper code, .paper .code { font: inherit; background: #fffaf0; } .paper .code { padding: 8px; margin: 0 0 12px; } .paper a { color: #8c3a34; overflow-wrap: anywhere; } .paper blockquote { margin: 0 0 12px; padding-left: 12px; border-left: 6px solid var(--shade); } .paper hr { border: 0; border-top: 3px solid var(--shade); }
 </style>
 </head>
 <body>
 <main>
   <canvas width="352" height="198" role="img" aria-label="3つのAIが交代で働く箱庭"></canvas>
   <div class="talk">
-    <div class="window"><p id="which"></p><p id="now">つないでいます…</p><p id="detail"></p><p id="trouble"></p></div>
+    <div class="window"><p id="which"></p><p id="left"></p><p id="now">つないでいます…</p><p id="detail"></p><p id="trouble"></p></div>
     <nav class="window" id="menu"></nav>
   </div>
 </main>
@@ -167,7 +174,8 @@ let baton = null; // who holds it
 let flight = 0; // seconds since the two met to hand it over
 // Everybody has something to do when all are asked at once; in the relay only the one whose turn it is.
 const doingOf = (name) => state.helpers?.[name] ?? (state.model === name && state.status === '考え中' ? state.doing : null);
-const windowsOf = (name) => (state.quota?.[name]?.windows ?? []).map((w) => ({ ...w, left: !w.reset || w.reset > Date.now() ? w.left : 100 }));
+const unsure = (name) => !!state.quota?.[name]?.old; // too long ago to be believed: whoever works does not count on it either
+const windowsOf = (name) => (unsure(name) ? [] : state.quota?.[name]?.windows ?? []).map((w) => ({ ...w, left: !w.reset || w.reset > Date.now() ? w.left : 100 }));
 const leastOf = (name) => (windowsOf(name).length ? Math.min(...windowsOf(name).map((w) => w.left)) : null);
 const brain = (name) => (state.brains?.[name] ?? '').replace(/^GPT-/, '').replace(/[()]/g, '');
 const voting = () => (state.status === '投票' ? state.vote : null);
@@ -344,7 +352,7 @@ function frame(ms) {
   layers.sort((a, b) => a[0] - b[0]).forEach(([, f]) => f());
   for (const [name, c] of Object.entries(cast)) {
     const least = leastOf(name);
-    c.tag = tag(least === null ? name : `${name} ${least}%`, Math.round(c.x), Math.round(c.y + 2), least, tired(name), brain(name));
+    c.tag = tag(`${name} ${least ?? '?'}%`, Math.round(c.x), Math.round(c.y + 2), least, tired(name), brain(name));
   }
 
   for (const [name, c] of Object.entries(cast)) {
@@ -373,7 +381,64 @@ function open(title, ...parts) {
 }
 const make = (tagName, props, ...children) => { const el = Object.assign(document.createElement(tagName), props); el.append(...children); return el; };
 const list = (items) => make('ul', {}, ...items.map(([textContent, onclick]) => make('li', {}, onclick ? make('button', { type: 'button', textContent, onclick }) : textContent)));
-const report = async (d) => open(`${d.model}の答え`, make('pre', { textContent: await fetch(at('/report', { name: d.name })).then((r) => r.text()).catch(() => '箱庭のプログラムが止まっています。') }));
+// Only the parts of Markdown that plans and reports are made of. Everything goes in as text, never as HTML: an AI wrote it.
+const INLINE = /\*\*(.+?)\*\*|`([^`]+)`|!?\[([^\]]*)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g;
+function inline(text) {
+  const parts = [];
+  let last = 0;
+  for (const m of text.matchAll(INLINE)) {
+    parts.push(text.slice(last, m.index), m[1] ? make('b', {}, ...inline(m[1])) : m[2] ? make('code', { textContent: m[2] })
+      : /^https?:\/\//.test(m[4]) ? make('a', { href: m[4], textContent: m[3] || m[4], target: '_blank', rel: 'noopener noreferrer' }) : m[3]);
+    last = m.index + m[0].length;
+  }
+  return [...parts, text.slice(last)];
+}
+const MARK = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
+const deep = (row) => row.match(/^\s*/)[0].length;
+const cells = (row) => row.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map((c) => c.trim().replaceAll('\\|', '|'));
+function read(text) {
+  const rows = text.replace(/<!--[\s\S]*?-->/g, '').split('\n');
+  const out = [];
+  for (let i = 0; i < rows.length;) {
+    const row = rows[i];
+    const [, signs, title] = row.match(/^(#{1,6})\s+(.*)$/) ?? [];
+    if (!row.trim()) i += 1;
+    else if (signs) { out.push(make(`h${Math.min(4, signs.length + 1)}`, {}, ...inline(title))); i += 1; }
+    else if (/^\s*```/.test(row)) {
+      const code = [];
+      for (i += 1; i < rows.length && !/^\s*```/.test(rows[i]); i += 1) code.push(rows[i]);
+      out.push(make('pre', { className: 'code', textContent: code.join('\n') }));
+      i += 1;
+    } else if (/^\s*(-{3,}|\*{3,})\s*$/.test(row)) { out.push(make('hr')); i += 1; }
+    else if (/^\s*\|/.test(row)) {
+      const table = [];
+      for (; /^\s*\|/.test(rows[i] ?? ''); i += 1) table.push(rows[i]);
+      const ruled = /^[\s|:-]+$/.test(table[1] ?? '');
+      out.push(make('div', { className: 'wide' }, make('table', {}, ...table.filter((r, n) => !(ruled && n === 1)).map((r, n) => make('tr', {}, ...cells(r).map((c) => make(ruled && !n ? 'th' : 'td', {}, ...inline(c))))))));
+    } else if (/^\s*>/.test(row)) {
+      const said = [];
+      for (; /^\s*>/.test(rows[i] ?? ''); i += 1) said.push(rows[i].replace(/^\s*>\s?/, ''));
+      out.push(make('blockquote', {}, ...read(said.join('\n'))));
+    } else if (MARK.test(row)) {
+      const [, , sign] = row.match(MARK);
+      const items = [];
+      for (const edge = deep(row); MARK.test(rows[i] ?? '') && deep(rows[i]) <= edge + 1;) {
+        const body = [rows[i].match(MARK)[3]];
+        for (i += 1; i < rows.length && (rows[i].trim() ? deep(rows[i]) > edge + 1 : deep(rows[i + 1] ?? '') > edge + 1); i += 1) body.push(rows[i]);
+        const least = Math.min(...body.slice(1).filter((r) => r.trim()).map(deep));
+        items.push(make('li', {}, ...read([body[0], ...body.slice(1).map((r) => r.slice(least))].join('\n'))));
+      }
+      out.push(make(/\d/.test(sign) ? 'ol' : 'ul', /\d/.test(sign) ? { start: parseInt(sign, 10) } : {}, ...items));
+    } else {
+      const said = [];
+      for (; i < rows.length && rows[i].trim() && !(said.length && /^(\s*([-*+]|\d+[.)])\s|#{1,6}\s|\s*(\||>|```))/.test(rows[i])); i += 1) said.push(rows[i]);
+      out.push(make('p', {}, ...inline(said.join('\n'))));
+    }
+  }
+  return out;
+}
+const paper = async (title, path, what) => open(title, make('div', { className: 'paper' }, ...read(await fetch(at(path, what)).then((r) => r.text()).catch(() => '箱庭のプログラムが止まっています。'))));
+const report = (d) => paper(`${d.model}の答え`, '/report', { name: d.name });
 const heading = (textContent) => make('h2', { textContent });
 function found() {
   const parts = [];
@@ -383,20 +448,21 @@ function found() {
   open('記録', ...(parts.length ? parts : ['まだありません。']));
 }
 const spent = (name) => state.done.findLast((d) => d.model === name)?.spent;
-const quota = (name) => open(NAMES[name], make('pre', { textContent: [`モデル　${state.brains?.[name] ?? 'まだ分かりません'}`, spent(name) ? `前の番で使った量　${spent(name)}` : '', '', ...windowsOf(name).map((w) => `${w.name}の枠　残り ${w.left}%${w.reset ? `　（${clock(w.reset)} に元どおり）` : ''}`), windowsOf(name).length ? `${clock(state.quota[name].at)} に確認` : 'まだ分かりません。1回動くと分かります。', '', `${windowsOf(name).map((w) => `${w.name}の枠が${needOf(w)}%`).join('か、') || '残りが25%'}より少ない間は休みます（これまでの番で使った量から決めています）。`, '番の途中でも、残りが15%を切ると止まります。'].join('\n') }));
+const quota = (name) => open(NAMES[name], make('pre', { textContent: [`モデル　${state.brains?.[name] ?? 'まだ分かりません'}`, spent(name) ? `前の番で使った量　${spent(name)}` : '', '', ...windowsOf(name).map((w) => `${w.name}の枠　残り ${w.left}%${w.reset ? `　（${clock(w.reset)} に元どおり）` : ''}`), windowsOf(name).length ? `${clock(state.quota[name].at)} に確認` : unsure(name) ? `残りは確認待ちです（最後に分かったのは ${clock(state.quota[name].at)}）。分かるまで休みます。` : 'まだ分かりません。1回動くと分かります。', '', `${windowsOf(name).map((w) => `${w.name}の枠が${needOf(w)}%`).join('か、') || '残りが25%'}より少ない間は休みます（これまでの番で使った量から決めています）。`, '番の途中でも、残りが15%を切ると止まります。'].join('\n') }));
 const at = (path, more = {}) => `${path}?${new URLSearchParams({ p: state.id ?? '', ...more })}`;
 const DEAD = 'できませんでした。箱庭のプログラムが止まっているようです。';
-const send = async (path, body = {}) => {
-  try { const r = await fetch(at(path), { method: 'POST', headers: { 'x-hako': 'yes' }, body: JSON.stringify(body) }); return { ok: r.ok, text: await r.text() || (r.ok ? '' : DEAD) }; } catch { return { ok: false, text: DEAD }; }
+const send = async (path, body = {}, p = state.id ?? '') => {
+  try { const r = await fetch(at(path, { p }), { method: 'POST', headers: { 'x-hako': 'yes' }, body: JSON.stringify(body) }); return { ok: r.ok, text: await r.text() || (r.ok ? '' : DEAD) }; } catch { return { ok: false, text: DEAD }; }
 };
 function say(about = '') {
+  const { id } = state;
   const input = make('input', { maxLength: 500, placeholder: about ? '答え' : 'モデルたちへひとこと' });
   const form = make('form', {}, input, make('button', { className: 'push', textContent: '伝える' }));
   input.setAttribute('aria-label', about || 'モデルたちへのひとこと');
   form.onsubmit = async (event) => {
     event.preventDefault();
     if (!input.value.trim()) return;
-    const answer = await send('/say', { text: input.value, about });
+    const answer = await send('/say', { text: input.value, about }, id);
     if (answer.ok) open('伝えました', `「${answer.text}」　次のモデルが最初に読み、そのあとも全員が覚えています。`);
     else problem.textContent = answer.text;
   };
@@ -406,8 +472,10 @@ function say(about = '') {
 }
 const questions = () => open('あなたに聞きたいこと', state.asks.length ? list(state.asks.map((a) => [a, () => say(a)])) : 'いまはありません。');
 let waking = 0; // until when they may be getting up
+let ended = ''; // how the relay before this one ended
 async function start() {
   waking = Date.now() + 40000;
+  ended = JSON.stringify(state.ending);
   write();
   const { ok, text } = await send('/start');
   if (ok) return;
@@ -418,23 +486,27 @@ async function press(path) {
   const { ok, text } = await send(path);
   if (!ok) open('できませんでした', text);
 }
-// What they have made opens on the computer that does the work.
-const made = () => open('できた物を開く', list(state.goal.map((x) => [`${x.name}${x.done ? '' : `　（途中：${x.why}）`}`, x.why === 'まだない' ? null : async (event) => { const { ok, text } = await send('/open', { text: x.name }); event.target.nextSibling?.remove(); event.target.after(ok ? '　→ パソコンの画面に開きました' : `　→ ${text}`); }])));
+// What can be read is read right here, on a phone as well. Everything else opens on the computer that does the work.
+const READABLE = /\.(md|txt)$/i;
+const launch = (file) => async (event) => { const { ok, text } = await send('/open', { text: file }); event.target.nextSibling?.remove(); event.target.after(ok ? '　→ 開きました' : `　→ ${text}`); };
+const made = () => open('できた物を開く', list(state.goal.map((x) => [`${x.name}${READABLE.test(x.file) ? '' : '　（パソコンの画面に開く）'}${x.done ? '' : `　途中：${x.why}`}`, x.why === 'まだない' ? null : READABLE.test(x.file) ? () => paper(x.name, '/made', { file: x.file }) : launch(x.file)])));
 // The goal is one text, written for people. Changing it counts from the next turn on.
 async function goal() {
+  const { id } = state;
   const text = await fetch(at('/goal')).then((r) => r.text()).catch(() => '');
+  if (state.id !== id) return undefined; // the page has turned to another folder meanwhile
   const area = make('textarea', { value: text, spellcheck: false });
   area.setAttribute('aria-label', 'ゴール');
   const problem = make('p', { className: 'problem' });
   const button = make('button', { type: 'button', className: 'push', textContent: 'この内容に変える' });
   button.onclick = async () => {
     if (area.value === text) return $('dialog').close();
-    const answer = await send('/goal', { text: area.value });
+    const answer = await send('/goal', { text: area.value, was: text }, id);
     if (answer.ok) return open('ゴール', '変えました。次の番から、このゴールで動きます。');
     problem.textContent = answer.text; // what has been typed stays
     return undefined;
   };
-  open('ゴール（書き直せます）', list((state.goal ?? []).map((x) => [`${x.done ? '☑' : '☐'} ${x.name}${x.why ? `　${x.why}` : ''}`])), area, problem, button);
+  return open('ゴール（書き直せます）', list((state.goal ?? []).map((x) => [`${x.done ? '☑' : '☐'} ${x.name}${x.why ? `　${x.why}` : ''}`])), area, problem, button);
 }
 const others = () => open('ほかの箱庭', list(state.projects.map((p) => [`${p.name}${p.running ? '　動いています' : ''}${p.id === state.id ? '　（いま見ている）' : ''}`, () => { location.search = `?p=${p.id}`; }])));
 $('#close').onclick = () => $('dialog').close();
@@ -449,6 +521,7 @@ const over = (event) => {
 canvas.onmousemove = (event) => canvas.classList.toggle('hit', !!over(event));
 canvas.onclick = (event) => { const it = over(event); if (it) ({ あなた: () => (state.asks.length ? questions() : say()), ゴール: goal }[it] ?? (() => quota(it)))(); };
 
+const against = (vote) => Object.entries(vote?.open ? vote.ballots : {}).filter(([, b]) => !b.yes).map(([name, b]) => `反対の${name}：${b.fix || b.why}`).join('　／　');
 let lost = false;
 let seen = '';
 function write() {
@@ -457,7 +530,8 @@ function write() {
   const resting = state.status === '休み' || (!state.model && !helpers.length);
   const cards = voting();
   $('#which').textContent = state.project ? `「${state.project}」の箱庭` : '';
-  if (state.running || Date.now() > waking) waking = 0;
+  if (state.running || Date.now() > waking || JSON.stringify(state.ending) !== ended) waking = 0;
+  $('#left').textContent = state.hasGoal ? `残り　${Object.keys(cast).map((name) => `${name} ${leastOf(name) ?? '?'}%`).join('　')}` : '';
   $('#now').textContent = lost ? '箱庭のプログラムが止まっています。'
     : waking ? 'みんなを起こしています…'
     : cards ? (cards.open ? `投票の結果　${cards.result}` : `投票　ここで終わってよいか、互いに見せずに考えています　${minutes}分`)
@@ -472,11 +546,11 @@ function write() {
     : !state.hasGoal ? '使いたいフォルダのチャットで「箱庭やりたい」と言うと始まります。'
     : waking ? '1分ほどかかります。この画面は閉じてもかまいません。'
     : state.stopping ? 'この番が終わったら止まります。続きは、いつでも始められます。'
-    : cards?.open ? Object.entries(cards.ballots).filter(([, b]) => !b.yes).map(([name, b]) => `反対の${name}：${b.fix || b.why}`).join('　／　') || (cards.over ? '全員が「終わってよい」' : '')
+    : cards?.open ? against(cards) || (cards.over ? `${Object.keys(cards.ballots).join('と')}が「終わってよい」` : 'まだすることがあるので、続けます。')
     : helpers.length ? helpers.map(([name, d]) => `${name}：${d.text}`).join('　／　')
     : state.status === '考え中' ? state.doing?.text ?? ''
-    : state.resting ? '急がなければ、そのままで大丈夫です。時間になったら自分で続けます。'
-    : resting && state.ending ? `${state.done.length ? `最後に変わったこと：${state.done.findLast((d) => cast[d.model])?.title ?? ''}\n` : ''}${state.ending.done ? `「${ready ? 'できた物を開く' : '記録を読む'}」で、自分の目で確かめてください。` : '「はじめる」を押すと、続きから動きます。'}`
+    : state.resting ? ''
+    : resting && state.ending ? `${state.done.length ? `最後に変わったこと：${state.done.findLast((d) => cast[d.model])?.title ?? ''}\n` : ''}${!state.ending.done ? '「はじめる」を押すと、続きから動きます。' : against(state.vote) ? `まずここを、自分の目で　${against(state.vote)}` : `「${ready ? 'できた物を開く' : '記録を読む'}」で、自分の目で確かめてください。`}`
     : resting ? '「はじめる」を押すと、交代で磨き始めます。' : '';
   $('#trouble').textContent = state.trouble?.length ? `止まった回　${state.trouble.at(-1)}` : '';
   const working = state.running && (state.model || helpers.length || state.resting || cards);
@@ -498,7 +572,9 @@ function write() {
 let opened = false;
 async function poll() {
   try {
-    const next = await (await fetch(`/state?${new URLSearchParams({ page: 1, p: new URLSearchParams(location.search).get('p') ?? '' })}`)).json();
+    const kept = () => ($('dialog').open ? state.id ?? '' : null); // what is open belongs to this folder, whoever begins elsewhere
+    const next = await (await fetch(`/state?${new URLSearchParams({ page: 1, p: kept() ?? new URLSearchParams(location.search).get('p') ?? '' })}`)).json();
+    if (kept() && next.id !== kept()) return setTimeout(poll, 700);
     if (state.page && next.page !== state.page && !$('dialog').open) return location.reload(); // a newer diorama
     if (next.go && !$('dialog').open) { location.search = `?p=${next.go}`; return undefined; } // somebody has just begun in another folder
     state = { ...state, stopping: false, restWhy: null, ...next };

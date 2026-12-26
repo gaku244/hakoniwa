@@ -12,7 +12,7 @@ test('全員がはい → 外を見る回のあとで投票し、終わる', asy
 test('1人が反対 → 2対1で終わり、反対の理由が残る', async () => {
   const r = await play({ answer: () => say(true), ballot: (m) => ballot(m === 'Codex', m) });
   assert.match(r.end.text, /2対1/);
-  assert.match(r.end.text, /Claude「最初の画面」/);
+  assert.equal(r.vote.ballots.Claude.fix, '最初の画面'); // the diorama shows it first
 });
 test('2人が反対 → 続け、理由が次の人へ渡り、次の投票で終わる', async () => {
   let votes = 0;

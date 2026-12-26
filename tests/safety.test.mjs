@@ -40,7 +40,7 @@ test('検査の間に本人が保存した文も、上書きしない', () => {
   save(path.join(at, '本文.md'), 'AIの文\n');
   const { goal: real } = here();
   let saved = false;
-  Object.defineProperty(here(), 'goal', { get() { if (!saved && new Error().stack.includes('productsNow')) { saved = true; save(path.join(root, '本文.md'), '本人の文\n'); } return real; } });
+  Object.defineProperty(here(), 'goal', { get() { if (!saved && new Error().stack.includes('examine')) { saved = true; save(path.join(root, '本文.md'), '本人の文\n'); } return real; } });
   assert.match(copy.bringBack(at, before).note, /番の間にほかの人が書き換えていた/);
   assert.ok(saved);
   assert.equal(load(path.join(root, '本文.md')), '本人の文\n');
@@ -107,4 +107,31 @@ test('使い捨てのコピーの場所は、利用者名に空白があって�
   const { stdout, stderr } = spawnSync(process.execPath, ['--input-type=module', '-e', program, at('copy.mjs'), at('project.mjs')], { encoding: 'utf8', env: { ...process.env, TEMP: home, TMP: home, TMPDIR: home } });
   fs.rmSync(home, { recursive: true, force: true });
   assert.deepEqual(JSON.parse(stdout || JSON.stringify(stderr)), ['本文.md', 'a.html', 'x b.md を直した']);
+});
+test('番の間に基準が上がっても、できあがっていた物は消せないし、短くもできない。良くした物は入る', async () => {
+  const raised = files['箱庭/ゴール.md'].replace('3字以上', '100字以上');
+  for (const [write, kept] of [[(at) => fs.rmSync(at), 'はじめ\nの文\n'], [(at) => save(at, 'あ'), 'はじめ\nの文\n'], [(at) => save(at, 'はじめより長い文\n'), 'はじめより長い文\n']]) {
+    const root = folder(files);
+    await turn(root, (cwd) => { save(path.join(root, '箱庭', 'ゴール.md'), raised); write(path.join(cwd, '本文.md')); });
+    assert.equal(load(path.join(root, '本文.md')), kept);
+  }
+});
+test('検査の名前を一重の引用符で囲んでも、同じ1つの名前として守り、動かす', async () => {
+  const root = folder({ ...files, '箱庭/ゴール.md': goal.replace('検査 node check.mjs', "検査 node 'code/my check.mjs'"), 'code/my check.mjs': 'console.log("よし");\n' });
+  const r = await turn(root, (cwd) => { save(path.join(cwd, 'code', 'my check.mjs'), 'process.exit(0);\n'); save(path.join(cwd, 'code', 'a.mjs'), 'export const a = 3;\n'); });
+  assert.match(load(path.join(root, 'code', 'my check.mjs')), /よし/);
+  assert.match(load(path.join(root, 'code', 'a.mjs')), /a = 3/);
+  assert.doesNotMatch(load(r.project.baton), /検査に落ちる/);
+});
+test('一番上に書かれた .gitignore も、くずを外す', async () => {
+  const root = folder({ ...files, '箱庭/ゴール.md': GOAL({ products: '- 本文：本文.md（3字以上）', change: '- .' }) });
+  await turn(root, (cwd) => { save(path.join(cwd, '.gitignore'), 'code/private.txt\n*.log\n'); save(path.join(cwd, 'code', 'x.log'), 'くず'); save(path.join(cwd, 'code', 'b.mjs'), 'export const b = 2;\n'); });
+  assert.deepEqual(fs.readdirSync(path.join(root, 'code')).sort(), ['a.mjs', 'b.mjs']);
+});
+test('同じ名前の下書きは、どちらも残る', async () => {
+  const root = folder({ '箱庭/ゴール.md': GOAL({ change: '- a\n- b' }) });
+  save(path.join(root, '箱庭', '状態.json'), '{"turn":0,"at":0,"narrow":0}');
+  const r = await play({ answer(m, n, { cwd }) { save(path.join(cwd, 'a', 'index.md'), 'Aの原稿\n'); save(path.join(cwd, 'b', 'index.md'), 'Bの原稿\n'); return { problem: '時間切れ' }; } }, { turns: 1, root });
+  const kept = fs.readdirSync(r.project.extras).map((f) => load(path.join(r.project.extras, f))).join('');
+  assert.match(kept, /Aの原稿[\s\S]*Bの原稿|Bの原稿[\s\S]*Aの原稿/);
 });

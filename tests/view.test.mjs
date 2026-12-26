@@ -5,21 +5,23 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import test from 'node:test';
-import { folder, load, openProject, register, running, save, tell } from './stage.mjs';
+import { GOAL, folder, load, openProject, register, running, save, tell } from './stage.mjs';
 
 const { openPage, quoted } = await import('../lib/view.mjs');
 const TOOL = path.join(import.meta.dirname, '..');
 const root = folder();
 const project = openProject(root);
 register(project);
-const child = spawn(process.execPath, [path.join(TOOL, 'hako.mjs'), '--view'], { cwd: root, env: process.env });
-const said = [];
-child.stdout.setEncoding('utf8').on('data', (d) => said.push(d));
-child.stderr.setEncoding('utf8').on('data', (d) => said.push(d));
-const port = await new Promise((done, fail) => {
-  const timer = setTimeout(() => fail(new Error(said.join(''))), 15000);
-  child.stdout.on('data', () => { const m = said.join('').match(/127\.0\.0\.1:(\d+)/); if (m) { clearTimeout(timer); done(Number(m[1])); } });
+const start = (more, env = process.env) => spawn(process.execPath, [path.join(TOOL, 'hako.mjs'), '--view', ...more], { cwd: root, env });
+const address = (child) => new Promise((done, fail) => {
+  let said = '';
+  const timer = setTimeout(() => fail(new Error(said)), 15000);
+  const hear = (d) => { said += d; const m = said.match(/127\.0\.0\.1:(\d+)/); if (m) { clearTimeout(timer); done(Number(m[1])); } };
+  child.stdout.setEncoding('utf8').on('data', hear);
+  child.stderr.setEncoding('utf8').on('data', hear);
 });
+const child = start([]);
+const port = await address(child);
 test.after(() => child.kill());
 const ask = (path, { method = 'GET', headers = {}, body } = {}) => new Promise((done, fail) => {
   http.request({ host: '127.0.0.1', port, path, method, headers: { Host: `127.0.0.1:${port}`, ...headers } }, (res) => { let text = ''; res.setEncoding('utf8').on('data', (d) => { text += d; }).on('end', () => done({ code: res.statusCode, text })); }).on('error', fail).end(body);
@@ -117,6 +119,39 @@ test('非公開の転送（スマホ）からもボタンが押せる。よく�
   assert.equal(await press({ origin: `https://${phone}.evil.example`, 'sec-fetch-site': 'same-origin' }), 403);
   assert.equal((await ask('/state', { headers: { Host: `${phone}.evil.example` } })).code, 403);
 });
+test('書いている間にゴールがほかで変わったら、どちらも消さない', async () => {
+  const before = load(project.goalFile);
+  save(project.goalFile, '# ほかの人が直した\n');
+  const no = await post(`/goal?p=${project.id}`, { text: '# 自分が直した\n', was: before });
+  assert.equal(no.code, 409);
+  assert.match(no.text, /ほかの所で変わりました/);
+  assert.equal(load(project.goalFile), '# ほかの人が直した\n');
+  assert.equal((await post(`/goal?p=${project.id}`, { text: before, was: '# ほかの人が直した\r\n' })).code, 200);
+  assert.equal(load(project.goalFile), before);
+});
+test('質問への答えは、その質問があるフォルダにだけ届く', async () => {
+  save(project.asks, '- 赤にしますか\n- 音を付けますか\n');
+  assert.equal((await post(`/say?p=${project.id}`, { text: 'はい', about: 'ほかのフォルダの質問' })).code, 409);
+  assert.doesNotMatch(load(project.notes), /ほかのフォルダの質問/);
+  assert.equal((await post(`/say?p=${project.id}`, { text: 'はい', about: '赤にしますか' })).code, 200);
+  assert.match(load(project.notes), /「赤にしますか」への答え：はい/);
+  assert.equal(load(project.asks), '- 音を付けますか\n');
+  fs.rmSync(project.asks);
+});
+test('できた文は画面の中で読める。ゴールに書いていない物と、文でない物は出さない', async () => {
+  const other = openProject(folder({ '企画書.md': '# 企画\n本文\n', 'メモ.md': 'ひみつ', 'game.html': '<p>x</p>', '箱庭/ゴール.md': GOAL({ products: '- 企画書：企画書.md\n- 試作：game.html' }) }));
+  register(other);
+  await new Promise((r) => setTimeout(r, 3100)); // the list of folders is read again
+  const read = async (file) => (await ask(`/made?p=${other.id}&file=${encodeURIComponent(file)}`)).text;
+  assert.equal(await read('企画書.md'), '# 企画\n本文\n');
+  for (const file of ['メモ.md', 'game.html', '../x.md', '箱庭/ゴール.md', '']) assert.equal(await read(file), '（見つかりません）');
+});
+test('古くて信じられない残量は、そう分かるように届く', async () => {
+  tell('quota', 'Codex', { at: Date.now() - 3600000, windows: [{ name: '5時間', left: 75, reset: Date.now() + 3600000 }] });
+  assert.equal(JSON.parse((await ask(`/state?p=${project.id}`)).text).quota.Codex.old, true);
+  tell('quota', 'Codex', { at: Date.now(), windows: [{ name: '5時間', left: 75, reset: Date.now() + 3600000 }] });
+  assert.equal(JSON.parse((await ask(`/state?p=${project.id}`)).text).quota.Codex.old, false);
+});
 test('だれが、残り何%から動けるかが画面に届く', async () => {
   tell('quota', 'Codex', { at: Date.now(), windows: [{ name: '5時間', left: 40, reset: Date.now() + 3600000 }] });
   tell('costs', 'Codex', { '5時間': [30] });
@@ -126,6 +161,14 @@ test('だれが、残り何%から動けるかが画面に届く', async () => {
 test('お知らせの言葉に曲がった引用符があっても、PowerShell の文がこわれない', () => {
   assert.equal(quoted("It’s 'done' ‘now’"), "'It’’s ''done'' ‘‘now’’'");
 });
+test('プログラムが入れかわっても、前と同じ番号で開く', async (t) => {
+  const free = (n) => new Promise((done) => { const s = http.createServer().on('error', () => done(false)); s.listen(n, '127.0.0.1', () => s.close(() => done(true))); });
+  const before = await free(4323) ? 4323 : null;
+  if (!before || (!await free(4322) && !await free(4321))) return t.skip('空いた番号が足りない');
+  const next = start([String(before)], { ...process.env, HAKO_LOCAL: folder() });
+  try { assert.equal(await address(next), before); } finally { next.kill(); }
+});
+
 test('1つの頼みが失敗しても、画面のプログラムは落ちない', async () => {
   tell('quota', 'Codex', { at: Date.now(), windows: 5 });
   assert.equal((await ask(`/state?p=${project.id}`)).code, 500);

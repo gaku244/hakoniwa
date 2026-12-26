@@ -1,6 +1,6 @@
 {
   "name": "hakoniwa",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Codex, Gemini and Claude take turns polishing one goal, watched in a pixel-art diorama",
   "type": "module",

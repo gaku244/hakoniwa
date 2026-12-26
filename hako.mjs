@@ -145,7 +145,7 @@ const who = after('--who')?.split(',');
 
 if (has('--setup')) setup();
 else if (has('--new')) begin();
-else if (has('--view')) await view();
+else if (has('--view')) await view(Number(after('--view')));
 else if (has('--open')) { await openPage(fs.existsSync(P.goalFile) && !byClick ? P : null); leave(); }
 else if (has('--stop')) { save(P.stop, ''); console.log(running() ? 'いまの番が終わったら止まります。' : 'いまは動いていません。'); }
 else if (has('--say')) {
@@ -162,15 +162,19 @@ else if (has('--check')) {
   process.exit();
 } else if (has('--rehearse')) { await alone(rehearse); leave(); }
 else if (ready()) {
-  history();
   if (has('--start')) {
     if (running()) console.log('この箱庭はもう動いています。');
     else { away(P.root, ...(after('--turns') ? ['--turns', after('--turns')] : [])); console.log('始めました。この窓は閉じてもかまいません。'); }
     await openPage(P);
     leave();
-  } else await workHere();
+  } else await workHere().catch((error) => { // nobody reads this window when it was started from the diorama
+    console.error(error);
+    show({ ...REST, ending: { done: false, at: Date.now(), text: `始められませんでした（${short(error.message, 120)}）` } });
+    leave();
+  });
 }
 async function workHere() {
+  history();
   const shots = () => (P.root === TOOL ? pictures(path.join(COPIES, 'pictures')) : []);
   // By itself: everything since the others last looked at something.
   const seen = path.join(P.here, 'last-look');
@@ -178,7 +182,7 @@ async function workHere() {
   const lastLook = () => there(load(seen).trim()) || git(['log', '-1', '--format=%H', '--', path.relative(P.root, P.answers).replaceAll('\\', '/')]).trim() || git(['rev-list', '--max-count=6', 'HEAD']).trim().split('\n').at(-1);
   await alone(has('--debug') ? async () => {
     const now = there('HEAD');
-    if (await askOthers({ title: '新しい仕組みのデバッグ', task: DEBUG(after('--debug') ?? '（変更.txt を見てください）'), wanted: who, shots: await shots(), since: after('--since') ?? lastLook() })) save(seen, now);
+    if (await askOthers({ title: '新しい仕組みの点検', task: DEBUG(after('--debug') ?? '（変更.txt を見てください）'), wanted: who, shots: await shots(), since: after('--since') ?? lastLook() })) save(seen, now);
   }
     : has('--ask') ? () => askOthers({ title: '頼まれごと', task: after('--ask') ?? '', wanted: who, since: after('--since') })
     : has('--consult') ? consult

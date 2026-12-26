@@ -2,6 +2,20 @@
 
 The newest first. One line for each change, in English or Japanese.
 
+## 1.1.0 — 2026-12-26
+
+Codex looked for bugs in 1.0.0 and found twelve. All are mended, each with a test that fails on the old version.
+
+- What you write in the diorama goes to the folder you began to write for, even if another one wakes up meanwhile. A goal that was changed elsewhere is not overwritten.
+- A finished text stays protected when you raise the bar for it.
+- Names with brackets are understood as deliverables, and lines that cannot be read are shown before the start.
+- The vote needs a real majority of those who take part; one against one is not enough. Wishes and goals that arrive while the result is shown still count, and open questions are answered before anybody votes.
+- Two deliverables or two drafts with similar names are no longer mixed up.
+- Whoever is asked for advice can no longer find out who asked and what they prefer.
+- The diorama keeps its address when it renews itself, says why somebody is resting, and shows "?" instead of an old number.
+- 新しく：「できた物を開く」で、企画書などの文章を箱庭の中で読める（スマホからも）。
+- Up to twelve pictures of a page are taken for the next one, instead of seven.
+
 ## 1.0.0 — 2026-12-26
 
 First public version.

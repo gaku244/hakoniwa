@@ -77,3 +77,15 @@ test('古い残量や、いつ戻るか分からない残量を信じない', ()
   told(START, START - 1); assert.equal(left('Codex'), 100);
   told(START, 0, 0); assert.equal(left('Codex'), 0);
 });
+test('全員が休みで、聞いた人が先に戻るなら、相談を待たずにその人から動く', async () => {
+  const more = '## 相談したいこと\n質問: 赤と青のどちらか\nA: 赤にする\nB: 青にする\n推し: B。目立つ\n';
+  let tired = false;
+  let back = 0;
+  const r = await play({
+    quota: (m, t) => (tired ? lowUntil(m === 'Codex' ? 0.5 : 9)(m, t) : full()),
+    answer(m, n) { tired = true; if (n === 2) back = (clock.now() - START) / HOUR; return say(false, { more: n === 1 ? more : '' }); },
+    advice: () => ({ answer: '### 質問1\n選ぶ: A\n理屈: 赤が見やすい\n本人に聞くべき: いいえ\n' }),
+  }, { turns: 2 });
+  assert.match(r.order, /^Codex Codex/);
+  assert.ok(back < 1.5, `${back}時間`);
+});

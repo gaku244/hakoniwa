@@ -47,3 +47,30 @@ test('AIが1つだけでも、残りが少なければ回復してから投票�
   assert.match(r.order, /v:Codex$/);
   assert.ok(r.hours >= 3);
 });
+test('前の回と参加する人が違えば、前の「終わってよい」は使わない', async () => {
+  const root = folder();
+  const first = await play({ answer: () => say(true) }, { root, turns: 2 });
+  assert.doesNotMatch(first.order, /v:/); // the vote is still to come
+  const r = await play({ who: ['Codex'], answer: () => say(false), ballot: () => ballot(false) }, { root, turns: 2 });
+  assert.equal(r.end.done, false);
+  assert.doesNotMatch(r.order, /v:/);
+});
+test('結果を見ている12秒の間のひとことやゴールの変更も、完成より先', async () => {
+  for (const change of [() => save(here().notes, '- やっぱりここも\n'), () => save(here().goalFile, GOAL({ more: '\n英語版も作る\n' }))]) {
+    let told = false;
+    const r = await play({ answer: () => say(true), onWait() { if (!told && live.vote?.over) { told = true; change(); } } }, { turns: 5 });
+    assert.ok(told);
+    assert.match(r.briefs.filter((b) => b.startsWith('# リレー')).join('\n'), /やっぱりここも|英語版も作る/);
+    assert.ok(r.order.match(/v:/g).length > 2, r.order);
+  }
+});
+test('答えの出ていない相談があれば、投票より先に答えてもらう', async () => {
+  const more = '## 相談したいこと\n質問: 赤と青のどちらか\nA: 赤にする\nB: 青にする\n推し: B。目立つ\n';
+  const r = await play({
+    quota: (m, t) => (m === 'Codex' ? full() : lowUntil(9)(m, t)),
+    answer: (m, n) => say(n > 1, { more: n === 1 ? more : '' }),
+    advice: () => ({ answer: '### 質問1\n選ぶ: A\n理屈: 赤が見やすい\n本人に聞くべき: いいえ\n' }),
+  });
+  assert.equal(r.end.done, true);
+  assert.ok(r.order.indexOf('q:Gemini') > 0 && r.order.indexOf('q:Gemini') < r.order.indexOf('v:'), r.order);
+});

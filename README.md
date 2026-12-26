@@ -27,7 +27,7 @@ They stop only when everything you asked for exists, passes your checks, **and**
 - **Questions stay among the models.** When one is unsure, the others look into it without seeing who asked or what the asker prefers, and the majority decides. You are asked only if all of them think it is up to you.
 - **It ends by sealed vote.** Whoever has just changed something cannot call it, and nobody sees another vote before all are in.
 - **It rests before your plan runs out.** It reads what is left of each plan, sits out when a turn would not fit, and goes on by itself after the reset.
-- **Your files stay yours.** The AIs work in throw-away copies. Only the paths you list come back, only if the checks pass, all or nothing, and always into git.
+- **Your files stay yours.** The AIs work in throw-away copies. Only the paths you list come back, always into git, and a turn that breaks something which was already finished does not come back at all.
 - **One copy for every folder.** Improve it once and every project has it at the next start.
 
 ## Getting started
@@ -91,19 +91,19 @@ A check is any command that ends with 0 when all is well. The file it runs canno
 | :--- | :--- | :--- | :--- |
 | add a wish | ひとこと言う | "tell the hakoniwa …" | `--say "…"` |
 | change the goal | ゴール | "add … to the goal" | edit `箱庭/ゴール.md` |
-| see what they made | できた物を開く | | |
+| see what they made (texts can be read right there) | できた物を開く | | |
 | stop after this turn | この番で終える | "リレー止めて" | `--stop` |
 | let the others look for bugs | | "have the other models debug this" | `--debug "what is new"` |
 | ask the others something | | "ask the other models …" | `--ask "…"` |
 
 `node hako.mjs` alone runs the relay in the foreground; `--turns 3` limits it. The other commands stand at the top of [hako.mjs](hako.mjs).
 
-**From your phone:** forward port 4321 with [VS Code's port forwarding](https://code.visualstudio.com/docs/debugtest/port-forwarding) and open the address with the same GitHub account. Keep it *private*: whoever can open the diorama can also start and stop it. (The tests imitate the tunnel; with a real phone this is still untried.)
+**From your phone:** forward the port at the end of the diorama's address (usually 4321) with [VS Code's port forwarding](https://code.visualstudio.com/docs/debugtest/port-forwarding) and open the address with the same GitHub account. Keep it *private*: whoever can open the diorama can also start and stop it. (The tests imitate the tunnel; with a real phone this is still untried.)
 
 ## How it works
 
 1. **Copy.** One AI gets a fresh copy of the folder, a fresh conversation and the baton. It works for 5–20 minutes.
-2. **Check.** Only the files you allow come back, only if your checks pass, as a commit. Anything else is kept as a draft beside the records.
+2. **Check.** Only the files you allow come back, as a commit. What is not finished yet may come back half done, so that the next one can go on with it. If something that passed its check no longer does, the work of that turn is not taken over but kept as a draft beside the records.
 3. **Baton.** One page for the next AI, which begins by looking for mistakes in what is new. Back to 1.
 4. **Vote.** Once somebody who has changed nothing finds nothing left to improve, the others vote without seeing each other's vote. "Go on" leads back to 1.
 5. **Your turn.** When most say "done", you get a notice and judge for yourself.
@@ -114,8 +114,8 @@ Nothing changes for two turns: the next one looks from outside. Four turns: ever
 
 - It starts the official command-line tools under your own login and never reads your credentials. No mode that switches off their permission checks is used.
 - A turn that reads the web cannot run programs, and a turn that runs programs is told not to use the web. **But a program an AI has written can reach the network**: on Windows neither Codex's sandbox nor Node's permission model stops that. List what must stay private under `## Hidden`. Files that look like keys (`.env` and the like) never get into a copy.
-- It works while you are away and uses your plans. A turn starts only with at least 25% of a plan left, more if its last turns took more, and is broken off at 15%. In our runs a turn took 5–20 minutes and between 5% and 30% of a five-hour window. Whether unattended use is fine is up to the terms of each provider.
-- `箱庭/` contains your own words. In a public repository, put it into `.gitignore`; the relay goes on working.
+- It works while you are away and uses your plans. A turn starts only with at least 25% of a plan left, more if its last turns took more, and is broken off when it falls below 15%. When an AI does not tell what is left, a turn may start without knowing. In our runs a turn took 5–20 minutes and between 5% and 30% of a five-hour window. Whether unattended use is fine is up to the terms of each provider.
+- `箱庭/` contains your own words. In a public repository, put it into `.gitignore` **before the first start**; the relay goes on working. What is already in git needs `git rm -r --cached 箱庭` (older commits still contain it).
 - Used on Windows 11 with Codex CLI 0.177, Claude Code 2.1 and Antigravity CLI 1.6. The tests also run on Linux; with real AIs, Linux and macOS are untried.
 - The diorama and the texts for the AIs are in Japanese. The AIs answer in the language of your goal.
 - It updates itself at every start (`git merge --ff-only`). Set `HAKO_NO_UPDATE=1` to stay on your version.
