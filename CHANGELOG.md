@@ -2,6 +2,19 @@
 
 The newest first. One line for each change, in English or Japanese.
 
+## 1.1.2 — 2026-12-26
+
+Gemini looked for bugs in 1.1.1. Five are mended, each with a test that fails on the old version.
+
+- When a runner turned a folder into a file of the same name, whatever lay in that folder on this computer only, such as a `.env`, was put among the things to be committed. It no longer is, and the change is refused as long as something is left in the folder.
+- A file that became a folder of the same name could not be committed, and everything after it waited as well.
+- A folder that is kept from the runners stays hidden even if the goal spells it with other capitals.
+- A record the director has removed with `git rm` waits for the director again; 1.1.1 committed it with the next turn.
+- Whoever is asked for advice can read the goal and what was decided, also when the question stands in them word for word.
+- 直した：見せない決まりの所が、大文字と小文字のちがいだけで見えてしまうことがあった。フォルダをファイルに替える番で、鍵のファイルが履歴に入りかけることがあった。
+
+Known: a file whose name changes only in its capitals is still refused on Windows; the draft is kept.
+
 ## 1.1.1 — 2026-12-26
 
 - When a file goes to another place, the history now also learns that the old one is gone: records that are tidied away, and files a runner has renamed. Until now that half stayed behind, waiting to be committed for ever. What 1.1.0 has left waiting is committed with the next turn.

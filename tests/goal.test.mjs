@@ -133,3 +133,11 @@ test('相談された人には、だれが聞いたかも推しも、どこか�
     assert.doesNotMatch(text, /目立つから|聞いた人/);
   }
 });
+test('相談の質問と同じ文がゴールや決まったことにあっても、相談された人はそれを読める', async () => {
+  const seen = [];
+  const root = folder({ '箱庭/ゴール.md': GOAL({ more: '\n## 迷っていること\n- 赤と青のどちらにするか\n' }), '箱庭/決まったこと.md': '赤と青のどちらにするか → まだ\n' });
+  await play({ answer: (m, n) => say(false, { more: n === 1 ? QUESTION : '' }), advice(m, cwd) { seen.push(['ゴール.md', '決まったこと.md', 'バトン.md'].map((f) => fs.existsSync(path.join(cwd, '箱庭', f)))); return { answer: '## 質問1\n選ぶ: A\n本人に聞くべき: いいえ\n理屈: x\n' }; } }, { turns: 1, root });
+  await play({ answer: () => say(false), advice(m, cwd) { seen.push(['ゴール.md', '決まったこと.md', 'バトン.md'].map((f) => fs.existsSync(path.join(cwd, '箱庭', f)))); return advice('B'); } }, { turns: 1, root });
+  assert.ok(seen.length);
+  for (const s of seen) assert.deepEqual(s, [true, true, false]);
+});

@@ -102,3 +102,45 @@ test('見せないファイルが別の名前に移っても、変更の一覧�
   assert.doesNotMatch(load(path.join(at, '変更.txt')), /ひみつ|my_token/);
   copy.throwAway(at);
 });
+// What Gemini found in 1.1.1.
+test('フォルダを同じ名前のファイルに替える番で、中の鍵や外した物が履歴の待ち列に入らない', async () => {
+  const root = folder({ ...files, '.gitignore': 'ignored.txt\n', 'code/item/inside.txt': 'なか\n' });
+  save(path.join(root, 'code', 'item', '.env'), 'KEY=1');
+  save(path.join(root, 'code', 'item', 'ignored.txt'), '外した物');
+  const r = await turn(root, (cwd) => { fs.rmSync(path.join(cwd, 'code', 'item'), { recursive: true }); save(path.join(cwd, 'code', 'item'), 'ファイルになった\n'); });
+  assert.doesNotMatch(git(root, 'ls-files'), /\.env|ignored\.txt/);
+  assert.doesNotMatch(git(root, 'log', '--name-only', '--format='), /\.env|ignored\.txt/);
+  assert.equal(load(path.join(root, 'code', 'item', '.env')), 'KEY=1');
+  assert.equal(git(root, 'status', '--porcelain', '--', 'code'), '?? code/item/.env\n');
+  const record = load(path.join(here().records, fs.readdirSync(here().records).at(-1)));
+  assert.ok(!record.includes(path.basename(root)), 'the record names the folder of this computer');
+  assert.match(record, /code\/item/);
+  assert.ok(r);
+});
+test('ファイルを同じ名前のフォルダに替えた番も、履歴に入る', async () => {
+  const root = folder({ ...files, 'code/item': 'ファイル\n' });
+  await turn(root, (cwd) => { fs.rmSync(path.join(cwd, 'code', 'item')); save(path.join(cwd, 'code', 'item', 'inside.txt'), 'なか\n'); });
+  assert.equal(load(path.join(root, 'code', 'item', 'inside.txt')), 'なか\n');
+  assert.equal(git(root, 'status', '--porcelain', '-uall'), '');
+  assert.match(git(root, 'ls-files'), /code\/item\/inside\.txt/);
+});
+test('本人が自分で消すと決めた記録を、先回りして履歴に入れない', () => {
+  const root = manyRecords();
+  git(root, 'rm', '-q', '箱庭/記録/005_202601010000_Codex.md');
+  save(path.join(root, '箱庭', 'バトン.md'), '次');
+  copy.store('next');
+  assert.equal(git(root, 'status', '--porcelain', '-uall'), 'D  箱庭/記録/005_202601010000_Codex.md\n');
+});
+test('見せない所は、大文字と小文字がちがっても見せない', () => {
+  const root = folder({ ...files, 'Private/note.txt': 'まえ\n', '箱庭/ゴール.md': `${goal}\n## 見せない所\n- private\n` });
+  const since = git(root, 'rev-parse', 'HEAD').trim();
+  save(path.join(root, 'Private', 'note.txt'), 'ひみつの中身');
+  save(path.join(root, 'Private', 'new.txt'), 'ひみつの中身');
+  const at = copy.copyFolder();
+  copy.news(at, since);
+  assert.equal(fs.existsSync(path.join(at, 'Private')), false);
+  assert.doesNotMatch(load(path.join(at, '変更.txt')), /ひみつ|まえ/);
+  copy.news(at, since, ['Private/note.txt']);
+  assert.doesNotMatch(load(path.join(at, '変更.txt')), /ひみつ|まえ/);
+  copy.throwAway(at);
+});
